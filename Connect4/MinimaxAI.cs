@@ -36,6 +36,25 @@ public class MinimaxAI : IPlayer
         }
     }
 
+    private int hashBoardTree(GameTree tree)
+    {
+        // TODO: Zobrist Hashing! 
+        int hash = 17;
+        for (int row = 0; row < tree.Board.RowCount; row++)
+        {
+            for (int col = 0; col < tree.Board.ColumnCount; col++)
+            {
+                hash = hash * 31 + tree.Board.GetPiece(row, col);
+            }
+        }
+
+        // Include player in the hash to differentiate between different player's turns
+        hash = hash * 13 + tree.Player;
+        return hash;
+    }
+
+    private IDictionary<int, int> storedBoardHashes = new Dictionary<int, int>();
+
     // TODO: Change later, not today.
     private const int aiPlayerNumber = 2;
 
@@ -49,7 +68,7 @@ public class MinimaxAI : IPlayer
         return root.Children.OrderByDescending(c => c.Score).First().Move;
     }
 
-    private const int maxDepth = 5;
+    private const int maxDepth = 10;
     private const int winPoints = 1000;
 
     private int ScoreMove(GameTree tree)
@@ -61,15 +80,21 @@ public class MinimaxAI : IPlayer
             return winner == aiPlayerNumber ? winPoints : -winPoints;
         }
 
+        // Checking for three-in-a-row, two-with-a-gap etc is 
+        // quite compute intensive.
+
+
         return 0;
     }
 
     private int MiniMax(GameTree tree, int alpha, int beta, bool isMaximizingPlayer)
     {
+        var treeHash = hashBoardTree(tree);
         // Terminal nodes.
         if (tree.Depth == maxDepth || tree.Board.CheckWinner() > 0 || tree.Board.IsFull())
         {
             tree.Score = ScoreMove(tree);
+            storedBoardHashes[treeHash] = tree.Score;
             return tree.Score;
         }
 
@@ -79,7 +104,6 @@ public class MinimaxAI : IPlayer
             var newBoard = tree.Board.Clone();
             var nextPlayer = (tree.Player == 2) ? 1 : 2;
             newBoard.DropPiece(move, nextPlayer);
-
             tree.Children.Add(new GameTree(newBoard, nextPlayer, move, tree.Depth + 1));
         }
 
@@ -88,7 +112,15 @@ public class MinimaxAI : IPlayer
 
         foreach (var child in tree.Children)
         {
-            value = minmaxfunc(value, MiniMax(child, alpha, beta, !isMaximizingPlayer));
+            var childHash = hashBoardTree(child);
+            if (storedBoardHashes.TryGetValue(childHash, out var cachedScore))
+            {
+                value = cachedScore;
+            }
+            else
+            {
+                value = minmaxfunc(value, MiniMax(child, alpha, beta, !isMaximizingPlayer));
+            }
 
             if (isMaximizingPlayer)
             {
@@ -109,6 +141,7 @@ public class MinimaxAI : IPlayer
         }
 
         tree.Score = value;
+        storedBoardHashes[treeHash] = tree.Score;
         return value;
     }
 
