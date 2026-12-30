@@ -4,7 +4,7 @@ public class GameBoard
 {
     private const int Rows = 6;
     private const int Columns = 7;
-    
+
     private readonly int[,] _board;
 
     public int RowCount => Rows;
@@ -13,6 +13,19 @@ public class GameBoard
     public GameBoard()
     {
         _board = new int[Rows, Columns];
+    }
+
+    public GameBoard Clone()
+    {
+        var clone = new GameBoard();
+        for (int row = 0; row < Rows; row++)
+        {
+            for (int col = 0; col < Columns; col++)
+            {
+                clone._board[row, col] = _board[row, col];
+            }
+        }
+        return clone;
     }
 
     public bool IsValidMove(int column)
@@ -134,7 +147,7 @@ public class GameBoard
     public override string ToString()
     {
         var sb = new System.Text.StringBuilder();
-        
+
         for (int row = 0; row < Rows; row++)
         {
             sb.Append("| ");
@@ -151,12 +164,12 @@ public class GameBoard
             }
             sb.AppendLine("|");
         }
-        
+
         sb.Append("+");
         for (int col = 0; col < Columns; col++)
             sb.Append("--");
         sb.AppendLine("+");
-        
+
         sb.Append("  ");
         for (int col = 0; col < Columns; col++)
             sb.Append($"{col} ");
