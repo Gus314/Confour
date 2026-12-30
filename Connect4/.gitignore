@@ -1,0 +1,4 @@
+/bin/*
+/obj/*
+/Connect4.Tests/bin/*
+/Connect4.Tests/obj/*
