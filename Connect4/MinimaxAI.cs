@@ -1,5 +1,3 @@
-using System.Dynamic;
-
 namespace Connect4;
 
 public class MinimaxAI : IPlayer
@@ -18,6 +16,7 @@ public class MinimaxAI : IPlayer
         public List<GameTree> Children { get; } = new List<GameTree>();
         public int Move { get; }
         public int Score { get; set; }
+        public int Winner { get; }
 
         public int Depth { get; }
         public int Player { get; }
@@ -25,12 +24,14 @@ public class MinimaxAI : IPlayer
         public GameTree(GameBoard board, int player)
         {
             Board = board;
+            Winner = board.CheckWinner();
             Depth = 0;
             Player = player;
         }
         public GameTree(GameBoard board, int player, int move, int depth)
         {
             Board = board;
+            Winner = board.CheckWinner();
             Move = move;
             Depth = depth;
             Player = player;
@@ -74,7 +75,7 @@ public class MinimaxAI : IPlayer
         return hash;
     }
 
-    // hash -> (score, depth)
+    // board hash -> (score, depth, bound type)
     private enum HashType
     {
         Exact,
@@ -102,170 +103,80 @@ public class MinimaxAI : IPlayer
     private const int winPoints = 10000;
     private const int threeInARowPoints = 50;
     private const int twoInARowPoints = 20;
-    private Func<int, int> ColumnWeight = (int column) => 3 - Math.Abs(3 - column);
+    private static int ColumnWeight(int column) => 3 - Math.Abs(3 - column);
+    private static readonly (int Row, int Col)[] directions = [(0, 1), (1, 0), (1, 1), (1, -1)];
 
-    private int GetMoveColumn(int move)
+    private static (int Two, int Three) CountLines(GameBoard board, int player, int row, int col, bool onlyLineStarts = false)
     {
-        return move % 7;
+        if (board.GetPiece(row, col) != player)
+        {
+            return (0, 0);
+        }
+
+        var two = 0;
+        var three = 0;
+        foreach (var (dRow, dCol) in directions)
+        {
+            if (onlyLineStarts)
+            {
+                var previousRow = row - dRow;
+                var previousCol = col - dCol;
+                if (previousRow >= 0 && previousRow < board.RowCount && previousCol >= 0 && previousCol < board.ColumnCount
+                    && board.GetPiece(previousRow, previousCol) == player)
+                {
+                    continue;
+                }
+            }
+
+            var length = 1 + CountInDirection(board, player, row, col, dRow, dCol)
+                + (onlyLineStarts ? 0 : CountInDirection(board, player, row, col, -dRow, -dCol));
+            if (length == 2)
+            {
+                two++;
+            }
+            else if (length == 3)
+            {
+                three++;
+            }
+        }
+        return (two, three);
     }
 
-    private int CountTwoTogethers(GameBoard board, int player)
-    {
-        // Allows for horizontals, verticals and diagonals
-        // Check horizontal
-        int count = 0;
-        for (int row = 0; row < board.RowCount; row++)
-        {
-            for (int col = 0; col < board.ColumnCount - 1; col++)
-            {
-                if (board.GetPiece(row, col) == player &&
-                    board.GetPiece(row, col + 1) == player)
-                {
-                    count++;
-                }
-            }
-        }
-        // Check vertical
-        for (int col = 0; col < board.ColumnCount; col++)
-        {
-            for (int row = 0; row < board.RowCount - 1; row++)
-            {
-                if (board.GetPiece(row, col) == player &&
-                    board.GetPiece(row + 1, col) == player)
-                {
-                    count++;
-                }
-            }
-        }
-        // Check diagonal (top-left to bottom-right)
-        for (int row = 0; row < board.RowCount - 1; row++)
-        {
-            for (int col = 0; col < board.ColumnCount - 1; col++)
-            {
-                if (board.GetPiece(row, col) == player &&
-                    board.GetPiece(row + 1, col + 1) == player)
-                {
-                    count++;
-                }
-            }
-        }
-
-        // Check diagonal (bottom-left to top-right)
-        for (int row = 1; row < board.RowCount; row++)
-        {
-            for (int col = 0; col < board.ColumnCount - 1; col++)
-            {
-                if (board.GetPiece(row, col) == player &&
-                    board.GetPiece(row - 1, col + 1) == player)
-                {
-                    count++;
-                }
-            }
-        }
-        return count;
-    }
-
-    private int CountThreeTogethers(GameBoard board, int player)
+    private static int CountInDirection(GameBoard board, int player, int row, int col, int dRow, int dCol)
     {
         var count = 0;
-        var nextPlayer = player == 1 ? 2 : 1;
-
-        // Ignore blocked threes, e.g., three in a row with an opponent's piece at either end
-
-        // Allows for horizontals, verticals and diagonals
-        // Check horizontal
-        for (int row = 0; row < board.RowCount; row++)
+        for (int distance = 1; distance <= 3; distance++)
         {
-            for (int col = 0; col < board.ColumnCount - 2; col++)
+            var newRow = row + distance * dRow;
+            var newCol = col + distance * dCol;
+            if (newRow < 0 || newRow >= board.RowCount || newCol < 0 || newCol >= board.ColumnCount
+                || board.GetPiece(newRow, newCol) != player)
             {
-                if (board.GetPiece(row, col) == player &&
-                    board.GetPiece(row, col + 1) == player &&
-                    board.GetPiece(row, col + 2) == player &&
-                    (col == 0 || board.GetPiece(row, col - 1) != nextPlayer) &&
-                    (col + 3 == board.ColumnCount || board.GetPiece(row, col + 3) != nextPlayer))
-                {
-                    count++;
-                }
+                break;
             }
-        }
-
-        // Check diagonal (top-left to bottom-right)
-        for (int row = 0; row < board.RowCount - 2; row++)
-        {
-            for (int col = 0; col < board.ColumnCount - 2; col++)
-            {
-                if (board.GetPiece(row, col) == player &&
-                    board.GetPiece(row + 1, col + 1) == player &&
-                    board.GetPiece(row + 2, col + 2) == player &&
-                    (row == 0 || col == 0 || board.GetPiece(row - 1, col - 1) != nextPlayer) &&
-                    (row + 3 == board.RowCount || col + 3 == board.ColumnCount || board.GetPiece(row + 3, col + 3) != nextPlayer))
-                {
-                    count++;
-                }
-            }
-        }
-
-        // Check diagonal (bottom-left to top-right)
-        for (int row = 2; row < board.RowCount; row++)
-        {
-            for (int col = 0; col < board.ColumnCount - 2; col++)
-            {
-                if (board.GetPiece(row, col) == player &&
-                    board.GetPiece(row - 1, col + 1) == player &&
-                    board.GetPiece(row - 2, col + 2) == player &&
-                    (row == board.RowCount - 1 || col == 0 || board.GetPiece(row + 1, col - 1) != nextPlayer) &&
-                    (row - 3 < 0 || col + 3 == board.ColumnCount || board.GetPiece(row - 3, col + 3) != nextPlayer))
-                {
-                    count++;
-                }
-            }
-        }
-        // Check vertical
-        for (int col = 0; col < board.ColumnCount; col++)
-        {
-            for (int row = 0; row < board.RowCount - 2; row++)
-            {
-                if (board.GetPiece(row, col) == player &&
-                    board.GetPiece(row + 1, col) == player &&
-                    board.GetPiece(row + 2, col) == player &&
-                    (row == 0 || board.GetPiece(row - 1, col) != nextPlayer)
-                    )
-                {
-                    count++;
-                }
-            }
+            count++;
         }
         return count;
     }
 
-    private int ScoreMove(GameTree tree)
+    private static int ScoreBoard(GameBoard board)
     {
-        var board = tree.Board;
-        var winner = board.CheckWinner();
-        var nextPlayer = (aiPlayerNumber == 2) ? 1 : 2;
-        if (winner > 0)
-        {
-            return winner == aiPlayerNumber ? winPoints : -winPoints;
-        }
-
-        // No winner so need to approximate value.
         var score = 0;
+        for (int row = 0; row < board.RowCount; row++)
+        {
+            for (int col = 0; col < board.ColumnCount; col++)
+            {
+                var player = board.GetPiece(row, col);
+                if (player == 0)
+                {
+                    continue;
+                }
 
-        // This re-does a lot of work. Can probably
-        // memoize and then compute a diff, or something.
-        var twoInARows = CountTwoTogethers(board, aiPlayerNumber);
-        var opponentTwoInARows = CountTwoTogethers(board, nextPlayer);
-
-        var threeInARows = CountThreeTogethers(board, aiPlayerNumber);
-        var opponentThreeInARows = CountThreeTogethers(board, nextPlayer);
-        score += threeInARows * threeInARowPoints;
-        score -= opponentThreeInARows * threeInARowPoints;
-        score += twoInARows * twoInARowPoints;
-        score -= opponentTwoInARows * twoInARowPoints;
-
-        // Small individual column weighting for when all other things are equal
-        score += ColumnWeight(GetMoveColumn(tree.Move));
-
+                var playerSign = player == aiPlayerNumber ? 1 : -1;
+                var (two, three) = CountLines(board, player, row, col, true);
+                score += playerSign * (ColumnWeight(col) + two * twoInARowPoints + three * threeInARowPoints);
+            }
+        }
         return score;
     }
 
@@ -273,18 +184,15 @@ public class MinimaxAI : IPlayer
     {
         var treeHash = hashBoardTree(tree);
         // Terminal nodes.
-        if (tree.Depth == maxDepth || tree.Board.CheckWinner() > 0 || tree.Board.IsFull())
+        if (tree.Depth == maxDepth || tree.Winner > 0 || tree.Board.IsFull())
         {
-            tree.Score = ScoreMove(tree);
+            tree.Score = tree.Winner > 0 ? (tree.Winner == aiPlayerNumber ? winPoints : -winPoints) : ScoreBoard(tree.Board);
             storedBoardHashes[treeHash] = (tree.Score, tree.Depth, HashType.Exact);
             return tree.Score;
         }
 
-        var oldAlpha = alpha;
-        var oldBeta = beta;
-
         var wasCached = storedBoardHashes.TryGetValue(treeHash, out var storedHash);
-        if (wasCached && storedHash.Item2 <= tree.Depth)
+        if (wasCached && storedHash.Item2 == tree.Depth)
         {
             switch (storedHash.Item3)
             {
@@ -308,6 +216,9 @@ public class MinimaxAI : IPlayer
             }
         }
 
+        // A cutoff at a cached bound does not establish an exact score.
+        var searchAlpha = alpha;
+        var searchBeta = beta;
 
         var validMoves = GetValidMoves(tree.Board);
         foreach (var move in validMoves)
@@ -315,7 +226,8 @@ public class MinimaxAI : IPlayer
             var newBoard = tree.Board.Clone();
             var nextPlayer = (tree.Player == 2) ? 1 : 2;
             newBoard.DropPiece(move, nextPlayer);
-            tree.Children.Add(new GameTree(newBoard, nextPlayer, move, tree.Depth + 1));
+            var child = new GameTree(newBoard, nextPlayer, move, tree.Depth + 1);
+            tree.Children.Add(child);
         }
 
         var value = isMaximizingPlayer ? int.MinValue : int.MaxValue;
@@ -345,7 +257,7 @@ public class MinimaxAI : IPlayer
         }
 
         tree.Score = value;
-        var boundType = (value <= oldAlpha) ? HashType.UpperBound : (value >= oldBeta) ? HashType.LowerBound : HashType.Exact;
+        var boundType = (value <= searchAlpha) ? HashType.UpperBound : (value >= searchBeta) ? HashType.LowerBound : HashType.Exact;
 
         storedBoardHashes[treeHash] = (tree.Score, tree.Depth, boundType);
         return value;
