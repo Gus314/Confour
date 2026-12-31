@@ -280,6 +280,35 @@ public class MinimaxAI : IPlayer
             return tree.Score;
         }
 
+        var oldAlpha = alpha;
+        var oldBeta = beta;
+
+        var wasCached = storedBoardHashes.TryGetValue(treeHash, out var storedHash);
+        if (wasCached && storedHash.Item2 <= tree.Depth)
+        {
+            switch (storedHash.Item3)
+            {
+                case HashType.Exact:
+                    {
+                        tree.Score = storedHash.Item1;
+                        return storedHash.Item1;
+                    }
+                case HashType.UpperBound:
+                    beta = Math.Min(beta, storedHash.Item1);
+                    break;
+                case HashType.LowerBound:
+                    alpha = Math.Max(alpha, storedHash.Item1);
+                    break;
+            }
+
+            if (alpha >= beta)
+            {
+                tree.Score = storedHash.Item1;
+                return storedHash.Item1;
+            }
+        }
+
+
         var validMoves = GetValidMoves(tree.Board);
         foreach (var move in validMoves)
         {
@@ -292,31 +321,15 @@ public class MinimaxAI : IPlayer
         var value = isMaximizingPlayer ? int.MinValue : int.MaxValue;
         Func<int, int, int> minmaxfunc = isMaximizingPlayer ? Math.Max : Math.Min;
 
-        var alphaBroke = false;
-        var betaBroke = false;
-
         foreach (var child in tree.Children)
         {
-            var childHash = hashBoardTree(child);
-            // Don't use low depth cached scores, only use if the cached depth is less than or equal to the current depth.
-            var gotHash = storedBoardHashes.TryGetValue(childHash, out var storedHash);
-
-            if (gotHash && storedHash.Item3 == HashType.Exact && storedHash.Item2 <= child.Depth)
-            {
-                child.Score = storedHash.Item1;
-                value = minmaxfunc(value, storedHash.Item1);
-            }
-            else
-            {
-                child.Score = MiniMax(child, alpha, beta, !isMaximizingPlayer);
-                value = minmaxfunc(value, child.Score);
-            }
+            child.Score = MiniMax(child, alpha, beta, !isMaximizingPlayer);
+            value = minmaxfunc(value, child.Score);
 
             if (isMaximizingPlayer)
             {
                 if (value >= beta)
                 {
-                    betaBroke = true;
                     break;
                 }
                 alpha = Math.Max(alpha, value);
@@ -325,7 +338,6 @@ public class MinimaxAI : IPlayer
             {
                 if (value <= alpha)
                 {
-                    alphaBroke = true;
                     break;
                 }
                 beta = Math.Min(beta, value);
@@ -333,7 +345,9 @@ public class MinimaxAI : IPlayer
         }
 
         tree.Score = value;
-        storedBoardHashes[treeHash] = (tree.Score, tree.Depth, alphaBroke ? HashType.UpperBound : betaBroke ? HashType.LowerBound : HashType.Exact);
+        var boundType = (value <= oldAlpha) ? HashType.UpperBound : (value >= oldBeta) ? HashType.LowerBound : HashType.Exact;
+
+        storedBoardHashes[treeHash] = (tree.Score, tree.Depth, boundType);
         return value;
     }
 
