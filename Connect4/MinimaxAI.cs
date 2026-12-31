@@ -75,7 +75,13 @@ public class MinimaxAI : IPlayer
     }
 
     // hash -> (score, depth)
-    private IDictionary<ulong, (int, int)> storedBoardHashes = new Dictionary<ulong, (int, int)>();
+    private enum HashType
+    {
+        Exact,
+        LowerBound,
+        UpperBound
+    }
+    private IDictionary<ulong, (int, int, HashType)> storedBoardHashes = new Dictionary<ulong, (int, int, HashType)>();
 
     // TODO: Change later, not today.
     private const int aiPlayerNumber = 2;
@@ -85,12 +91,14 @@ public class MinimaxAI : IPlayer
     {
         var root = new GameTree(board, (aiPlayerNumber % 2) + 1);
 
+        // Reset the zobrist table for a new game tree evaluation.
+        storedBoardHashes.Clear();
         MiniMax(root, int.MinValue, int.MaxValue, true);
 
         return root.Children.OrderByDescending(c => c.Score).First().Move;
     }
 
-    private const int maxDepth = 12;
+    private const int maxDepth = 10;
     private const int winPoints = 10000;
     private const int threeInARowPoints = 50;
     private const int twoInARowPoints = 20;
@@ -242,19 +250,14 @@ public class MinimaxAI : IPlayer
 
         // No winner so need to approximate value.
         var score = 0;
-        var twoInARows = 0;
-        var opponentTwoInARows = 0;
 
         // This re-does a lot of work. Can probably
         // memoize and then compute a diff, or something.
-        var threeInARows = 0;
-        var opponentThreeInARows = 0;
+        var twoInARows = CountTwoTogethers(board, aiPlayerNumber);
+        var opponentTwoInARows = CountTwoTogethers(board, nextPlayer);
 
-        twoInARows = CountTwoTogethers(board, aiPlayerNumber);
-        opponentTwoInARows = CountTwoTogethers(board, nextPlayer);
-
-        threeInARows = CountThreeTogethers(board, aiPlayerNumber);
-        opponentThreeInARows = CountThreeTogethers(board, nextPlayer);
+        var threeInARows = CountThreeTogethers(board, aiPlayerNumber);
+        var opponentThreeInARows = CountThreeTogethers(board, nextPlayer);
         score += threeInARows * threeInARowPoints;
         score -= opponentThreeInARows * threeInARowPoints;
         score += twoInARows * twoInARowPoints;
@@ -273,7 +276,7 @@ public class MinimaxAI : IPlayer
         if (tree.Depth == maxDepth || tree.Board.CheckWinner() > 0 || tree.Board.IsFull())
         {
             tree.Score = ScoreMove(tree);
-            storedBoardHashes[treeHash] = (tree.Score, tree.Depth);
+            storedBoardHashes[treeHash] = (tree.Score, tree.Depth, HashType.Exact);
             return tree.Score;
         }
 
@@ -289,14 +292,19 @@ public class MinimaxAI : IPlayer
         var value = isMaximizingPlayer ? int.MinValue : int.MaxValue;
         Func<int, int, int> minmaxfunc = isMaximizingPlayer ? Math.Max : Math.Min;
 
+        var alphaBroke = false;
+        var betaBroke = false;
+
         foreach (var child in tree.Children)
         {
             var childHash = hashBoardTree(child);
             // Don't use low depth cached scores, only use if the cached depth is less than or equal to the current depth.
-            if (storedBoardHashes.TryGetValue(childHash, out var cachedScoreDepth) && cachedScoreDepth.Item2 <= child.Depth)
+            var gotHash = storedBoardHashes.TryGetValue(childHash, out var storedHash);
+
+            if (gotHash && storedHash.Item3 == HashType.Exact && storedHash.Item2 <= child.Depth)
             {
-                child.Score = cachedScoreDepth.Item1;
-                value = minmaxfunc(value, cachedScoreDepth.Item1);
+                child.Score = storedHash.Item1;
+                value = minmaxfunc(value, storedHash.Item1);
             }
             else
             {
@@ -308,6 +316,7 @@ public class MinimaxAI : IPlayer
             {
                 if (value >= beta)
                 {
+                    betaBroke = true;
                     break;
                 }
                 alpha = Math.Max(alpha, value);
@@ -316,6 +325,7 @@ public class MinimaxAI : IPlayer
             {
                 if (value <= alpha)
                 {
+                    alphaBroke = true;
                     break;
                 }
                 beta = Math.Min(beta, value);
@@ -323,7 +333,7 @@ public class MinimaxAI : IPlayer
         }
 
         tree.Score = value;
-        storedBoardHashes[treeHash] = (tree.Score, tree.Depth);
+        storedBoardHashes[treeHash] = (tree.Score, tree.Depth, alphaBroke ? HashType.UpperBound : betaBroke ? HashType.LowerBound : HashType.Exact);
         return value;
     }
 
