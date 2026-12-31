@@ -9,6 +9,7 @@ public class MinimaxAI : IPlayer
     public MinimaxAI(string name = "Minimax AI")
     {
         Name = name;
+        InitializeZobristTable();
     }
 
     private class GameTree
@@ -36,24 +37,45 @@ public class MinimaxAI : IPlayer
         }
     }
 
-    private int hashBoardTree(GameTree tree)
+    private ulong[,,] zobristTable = new ulong[6, 7, 3];
+    private ulong p1Zobrist = (ulong)random.NextInt64();
+    private ulong p2Zobrist = (ulong)random.NextInt64();
+
+
+    private static Random random = new Random();
+
+    private void InitializeZobristTable()
     {
-        // TODO: Zobrist Hashing! 
-        int hash = 17;
+        for (int row = 0; row < 6; row++)
+        {
+            for (int col = 0; col < 7; col++)
+            {
+                for (int k = 0; k < 3; k++)
+                {
+                    zobristTable[row, col, k] = (ulong)random.NextInt64();
+                }
+            }
+        }
+    }
+
+    private ulong hashBoardTree(GameTree tree)
+    {
+        // Zobrist hashing.
+        ulong hash = 0;
         for (int row = 0; row < tree.Board.RowCount; row++)
         {
             for (int col = 0; col < tree.Board.ColumnCount; col++)
             {
-                hash = hash * 31 + tree.Board.GetPiece(row, col);
+                hash = (ulong)(hash ^ (zobristTable[row, col, tree.Board.GetPiece(row, col)]));
             }
         }
 
-        // Include player in the hash to differentiate between different player's turns
-        hash = hash * 13 + tree.Player;
+        hash = (ulong)(hash ^ (tree.Player == 1 ? p1Zobrist : p2Zobrist));
         return hash;
     }
 
-    private IDictionary<int, int> storedBoardHashes = new Dictionary<int, int>();
+    // hash -> (score, depth)
+    private IDictionary<ulong, (int, int)> storedBoardHashes = new Dictionary<ulong, (int, int)>();
 
     // TODO: Change later, not today.
     private const int aiPlayerNumber = 2;
@@ -68,7 +90,7 @@ public class MinimaxAI : IPlayer
         return root.Children.OrderByDescending(c => c.Score).First().Move;
     }
 
-    private const int maxDepth = 10;
+    private const int maxDepth = 42;
     private const int winPoints = 1000;
 
     private int ScoreMove(GameTree tree)
@@ -94,7 +116,7 @@ public class MinimaxAI : IPlayer
         if (tree.Depth == maxDepth || tree.Board.CheckWinner() > 0 || tree.Board.IsFull())
         {
             tree.Score = ScoreMove(tree);
-            storedBoardHashes[treeHash] = tree.Score;
+            storedBoardHashes[treeHash] = (tree.Score, tree.Depth);
             return tree.Score;
         }
 
@@ -113,9 +135,11 @@ public class MinimaxAI : IPlayer
         foreach (var child in tree.Children)
         {
             var childHash = hashBoardTree(child);
-            if (storedBoardHashes.TryGetValue(childHash, out var cachedScore))
+            // Don't use low depth cached scores, only use if the cached depth is less than or equal to the current depth.
+            if (storedBoardHashes.TryGetValue(childHash, out var cachedScoreDepth) && cachedScoreDepth.Item2 <= child.Depth)
             {
-                value = cachedScore;
+                child.Score = cachedScoreDepth.Item1;
+                value = minmaxfunc(value, cachedScoreDepth.Item1);
             }
             else
             {
@@ -141,7 +165,7 @@ public class MinimaxAI : IPlayer
         }
 
         tree.Score = value;
-        storedBoardHashes[treeHash] = tree.Score;
+        storedBoardHashes[treeHash] = (tree.Score, tree.Depth);
         return value;
     }
 
